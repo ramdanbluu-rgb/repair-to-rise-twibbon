@@ -1,8 +1,6 @@
 -- Skema tabel daftar partisipan Twibbon LDKS "Repair To Rise" (18-20 Desember).
 -- Tidak menyimpan foto/gambar sama sekali, hanya metadata teks partisipan.
 
-create extension if not exists pgcrypto;
-
 create table if not exists public.twibbon_participants (
   id uuid primary key default gen_random_uuid(),
   dedup_key text not null unique,
@@ -20,6 +18,10 @@ create index if not exists idx_twibbon_participants_updated_at
 
 create index if not exists idx_twibbon_participants_role
   on public.twibbon_participants (role);
+
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update on table public.twibbon_participants to anon, authenticated;
+grant select, insert, update, delete on table public.twibbon_participants to service_role;
 
 alter table public.twibbon_participants enable row level security;
 
@@ -42,5 +44,5 @@ create policy "Allow public update twibbon participants"
   on public.twibbon_participants
   for update
   to anon, authenticated
-  using (true)
+  using (role in ('peserta', 'panitia'))
   with check (role in ('peserta', 'panitia'));

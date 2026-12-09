@@ -31,7 +31,10 @@ import {
   toParticipantPayload,
 } from "@/lib/participants";
 import {
+  DEFAULT_FRAME_HEIGHT,
+  DEFAULT_FRAME_WIDTH,
   DEFAULT_TRANSFORM,
+  type ExportQuality,
   type ExportResult,
   MAX_ZOOM,
   MIN_ZOOM,
@@ -41,6 +44,7 @@ import {
   type TwibbonRole,
   clampOffset,
   clampZoom,
+  computeTargetExportDimensions,
   detectInAppBrowser,
   exportTwibbonHD,
   loadFrameForRole,
@@ -79,6 +83,7 @@ export default function TwibbonEditor({
 
   const [transform, setTransform] = useState<PhotoTransform>(DEFAULT_TRANSFORM);
   const [isDragging, setIsDragging] = useState(false);
+  const [exportQuality, setExportQuality] = useState<ExportQuality>("uhd");
 
   const [isExporting, setIsExporting] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -140,9 +145,15 @@ export default function TwibbonEditor({
     const rect = stage.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const targetW = Math.round(rect.width * dpr);
-    const targetH = Math.round(rect.height * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const frameNatW = frame?.width ?? DEFAULT_FRAME_WIDTH;
+    const frameNatH = frame?.height ?? DEFAULT_FRAME_HEIGHT;
+    const minPreviewW = Math.min(frameNatW, 1080);
+    const targetW = Math.min(
+      2160,
+      Math.max(Math.round(rect.width * dpr), minPreviewW)
+    );
+    const targetH = Math.round(targetW * (frameNatH / frameNatW));
 
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
@@ -152,12 +163,16 @@ export default function TwibbonEditor({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    // Real PNG frames render via a native GPU-composited <img> overlay for crisp detail.
+    const canvasFrameSource =
+      frame && frame.isFallback ? frame.source : null;
+
     renderTwibbonToCanvas(
       ctx,
       targetW,
       targetH,
       photoImg,
-      frame?.source ?? null,
+      canvasFrameSource,
       transform
     );
   }, [frame, photoImg, transform]);
@@ -517,7 +532,12 @@ export default function TwibbonEditor({
     setIsExporting(true);
 
     try {
-      const result = await exportTwibbonHD(photoImg, frame, transform);
+      const result = await exportTwibbonHD(
+        photoImg,
+        frame,
+        transform,
+        exportQuality
+      );
 
       if (exportUrlRef.current) {
         URL.revokeObjectURL(exportUrlRef.current);
@@ -582,8 +602,14 @@ export default function TwibbonEditor({
     }
   };
 
-  const frameW = frame?.width ?? 1080;
-  const frameH = frame?.height ?? 1080;
+  const frameW = frame?.width ?? DEFAULT_FRAME_WIDTH;
+  const frameH = frame?.height ?? DEFAULT_FRAME_HEIGHT;
+  const exportDims = frame
+    ? computeTargetExportDimensions(frame, exportQuality)
+    : computeTargetExportDimensions(
+        { width: DEFAULT_FRAME_WIDTH, height: DEFAULT_FRAME_HEIGHT },
+        exportQuality
+      );
   const zoomPercent = Math.round(transform.zoom * 100);
   const zoomProgress = `${((transform.zoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)) * 100}%`;
 
@@ -612,7 +638,7 @@ export default function TwibbonEditor({
     downloadHintText =
       "Data diri lengkap. Pilih foto terlebih dahulu untuk mengunduh Twibbon HD.";
   } else {
-    downloadHintText = `Resolusi export otomatis: ${frameW} x ${frameH} px (${ROLE_CONFIG[role].downloadFilename})`;
+    downloadHintText = `Resolusi export: ${exportDims.width} x ${exportDims.height} px (${ROLE_CONFIG[role].downloadFilename})`;
   }
 
   const canvasCursorClass = !photoImg
@@ -645,7 +671,7 @@ export default function TwibbonEditor({
         </div>
 
         <span className="text-xs font-semibold tabular-nums text-[#737373]">
-          {frame ? `${frame.width} x ${frame.height} px` : "Memuat ukuran..."}
+          {frame ? `${exportDims.width} x ${exportDims.height} px` : "Memuat ukuran..."}
         </span>
       </div>
 
@@ -726,7 +752,7 @@ export default function TwibbonEditor({
             <div
               role="status"
               aria-live="polite"
-              className="absolute inset-0 flex flex-col items-center justify-center bg-[#FAFAFA]/90 px-4 text-center"
+              className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#FAFAFA]/90 px-4 text-center"
             >
               <p className="text-sm font-semibold text-[#6B0000]">
                 {isPhotoLoading ? "Memproses foto kamu..." : "Memuat frame twibbon..."}
@@ -737,8 +763,23 @@ export default function TwibbonEditor({
             </div>
           )}
 
+          {frame && !frame.isFallback && (
+            // Native <img> avoids single-pass Canvas downscale blur on detailed PDD overlays.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={ROLE_CONFIG[role].framePath}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              fetchPriority="high"
+              width={frame.width}
+              height={frame.height}
+              className="pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
+            />
+          )}
+
           {!photoImg && !isFrameLoading && !isPhotoLoading && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4 pb-[14%]">
               <div className="pointer-events-auto w-full max-w-[260px] rounded-[12px] border border-[#857E79] bg-white/95 p-4 text-center shadow-[0_6px_20px_-6px_rgba(38,38,38,0.18)]">
                 <p className="text-sm font-bold text-[#262626]">
                   Belum ada foto
@@ -879,6 +920,49 @@ export default function TwibbonEditor({
             </div>
           </div>
 
+          {frame && frame.width < 2160 && (
+            <div className="rounded-[12px] border border-[#E7E2DD] bg-[#F7F4F2] p-3">
+              <div className="mb-2 flex items-baseline justify-between gap-2">
+                <span className="text-xs font-semibold text-[#262626]">
+                  Kualitas Export
+                </span>
+                <span className="text-xs font-medium tabular-nums text-[#595959]">
+                  {exportDims.width} x {exportDims.height} px
+                </span>
+              </div>
+              <div
+                role="group"
+                aria-label="Pilih kualitas resolusi export"
+                className="grid grid-cols-2 gap-1.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={exportQuality === "uhd"}
+                  onClick={() => setExportQuality("uhd")}
+                  className={`min-h-[44px] rounded-[9px] border px-2.5 py-1.5 text-xs font-semibold tabular-nums transition-colors ${
+                    exportQuality === "uhd"
+                      ? "border-[#6B0000] bg-[#6B0000] text-white"
+                      : "border-[#857E79] bg-white text-[#262626] hover:bg-[#FAFAFA]"
+                  }`}
+                >
+                  Ultra HD ({frame.width * 2} x {frame.height * 2})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={exportQuality === "hd"}
+                  onClick={() => setExportQuality("hd")}
+                  className={`min-h-[44px] rounded-[9px] border px-2.5 py-1.5 text-xs font-semibold tabular-nums transition-colors ${
+                    exportQuality === "hd"
+                      ? "border-[#6B0000] bg-[#6B0000] text-white"
+                      : "border-[#857E79] bg-white text-[#262626] hover:bg-[#FAFAFA]"
+                  }`}
+                >
+                  Standar IG ({frame.width} x {frame.height})
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Unified participant form required before downloading & recording */}
           <div
             id="data-diri-section"
@@ -937,7 +1021,7 @@ export default function TwibbonEditor({
                   onChange={(e) =>
                     onFormChange({ ...form, kelas: e.target.value })
                   }
-                  placeholder="Contoh: XI IPA 2"
+                  placeholder="Contoh: X PPLG 1"
                   className="min-h-[44px] w-full rounded-[10px] border border-[#857E79] bg-white px-3 py-2 text-sm text-[#262626] placeholder:text-[#737373]"
                 />
               </div>
@@ -961,7 +1045,7 @@ export default function TwibbonEditor({
                   onChange={(e) =>
                     onFormChange({ ...form, organisasi: e.target.value })
                   }
-                  placeholder="Contoh: OSIS / MPK / Rohis"
+                  placeholder="Contoh: OSIS / MPK / IRMA / PRAMUKA"
                   className="min-h-[44px] w-full rounded-[10px] border border-[#857E79] bg-white px-3 py-2 text-sm text-[#262626] placeholder:text-[#737373]"
                 />
               </div>

@@ -5,8 +5,8 @@ Letakkan file aset resmi dari divisi PDD di path berikut agar langsung aktif tan
 1. Logo acara di header:
    - `public/logo.png`
 
-2. Frame Twibbon PNG transparan (rasio 1:1 misalnya `1080x1080`, atau 4:5 misalnya `1080x1350`):
-   - `public/frames/peserta.png`
-   - `public/frames/panitia.png`
+2. Frame Twibbon PNG transparan resmi divisi PDD (rasio 4:5 `1080x1350`, pastikan penamaan file dan ekstensi `.PNG` persis sama dengan konfigurasi di `src/lib/twibbon.ts` untuk server Linux yang case-sensitive):
+   - `public/frames/frame-peserta.PNG`
+   - `public/frames/frame-panitia.PNG`
 
-Selama file-file di atas belum ditambahkan, aplikasi otomatis menampilkan monogram logo `R2R` dan frame sementara yang transparan di bagian tengah agar fitur editor dan export HD tetap bisa diuji langsung.
+Selama file-file di atas belum tersedia, aplikasi otomatis menampilkan monogram logo `R2R` dan frame sementara berasio 4:5 (`1080x1350`) yang transparan di bagian tengah agar fitur editor dan export HD tetap bisa diuji langsung.

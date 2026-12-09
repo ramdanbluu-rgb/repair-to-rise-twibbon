@@ -1,4 +1,5 @@
 export type TwibbonRole = "peserta" | "panitia";
+export type ExportQuality = "hd" | "uhd";
 
 export interface PhotoTransform {
   offsetX: number;
@@ -17,6 +18,8 @@ export const DEFAULT_TRANSFORM: PhotoTransform = {
 export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 3;
 export const MIN_EXPORT_WIDTH = 1080;
+export const DEFAULT_FRAME_WIDTH = 1080;
+export const DEFAULT_FRAME_HEIGHT = 1350;
 
 export interface RoleMeta {
   label: string;
@@ -29,14 +32,14 @@ export interface RoleMeta {
 export const ROLE_CONFIG: Record<TwibbonRole, RoleMeta> = {
   peserta: {
     label: "Peserta",
-    framePath: "/frames/peserta.png",
+    framePath: "/frames/frame-peserta.PNG",
     downloadFilename: "Twibbon-LDKS-Peserta.png",
     fieldLabel: "Kelompok",
     fieldPlaceholder: "Contoh: Kelompok 3",
   },
   panitia: {
     label: "Panitia",
-    framePath: "/frames/panitia.png",
+    framePath: "/frames/frame-panitia.PNG",
     downloadFilename: "Twibbon-LDKS-Panitia.png",
     fieldLabel: "Divisi",
     fieldPlaceholder: "Contoh: Divisi PDD",
@@ -73,7 +76,7 @@ export function computeExportDimensions(
   naturalHeight: number
 ): { width: number; height: number } {
   if (naturalWidth <= 0 || naturalHeight <= 0) {
-    return { width: MIN_EXPORT_WIDTH, height: MIN_EXPORT_WIDTH };
+    return { width: DEFAULT_FRAME_WIDTH, height: DEFAULT_FRAME_HEIGHT };
   }
   if (naturalWidth >= MIN_EXPORT_WIDTH) {
     return { width: naturalWidth, height: naturalHeight };
@@ -82,6 +85,19 @@ export function computeExportDimensions(
     width: MIN_EXPORT_WIDTH,
     height: Math.round(MIN_EXPORT_WIDTH * (naturalHeight / naturalWidth)),
   };
+}
+
+export function computeTargetExportDimensions(
+  frame: Pick<ResolvedFrame, "width" | "height">,
+  quality: ExportQuality
+): { width: number; height: number } {
+  if (quality === "uhd" && frame.width < 2160) {
+    return {
+      width: frame.width * 2,
+      height: frame.height * 2,
+    };
+  }
+  return { width: frame.width, height: frame.height };
 }
 
 function waitForFontsBrief(): Promise<void> {
@@ -110,17 +126,18 @@ function loadOptionalLogo(): Promise<HTMLImageElement | null> {
 }
 
 /**
- * Render an offscreen 1080x1080 placeholder frame with a transparent center aperture
+ * Render an offscreen 1080x1350 placeholder frame with a transparent center aperture
  * so the studio can be tested before final PNG overlays from PDD are added.
  */
 export function createFallbackFrameCanvas(
   role: TwibbonRole,
   logoImg?: HTMLImageElement | null
 ): HTMLCanvasElement {
-  const size = MIN_EXPORT_WIDTH;
+  const width = DEFAULT_FRAME_WIDTH;
+  const height = DEFAULT_FRAME_HEIGHT;
   const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = width;
+  canvas.height = height;
 
   const ctx = canvas.getContext("2d");
   if (!ctx) return canvas;
@@ -130,22 +147,22 @@ export function createFallbackFrameCanvas(
   const bottomHeight = 208;
   const apertureX = sideWidth;
   const apertureY = topHeight;
-  const apertureW = size - sideWidth * 2;
-  const apertureH = size - topHeight - bottomHeight;
+  const apertureW = width - sideWidth * 2;
+  const apertureH = height - topHeight - bottomHeight;
 
-  ctx.clearRect(0, 0, size, size);
+  ctx.clearRect(0, 0, width, height);
 
   // Outer maroon border bands leaving center window transparent
   ctx.fillStyle = "#6B0000";
-  ctx.fillRect(0, 0, size, topHeight);
+  ctx.fillRect(0, 0, width, topHeight);
   ctx.fillRect(0, topHeight, sideWidth, apertureH);
-  ctx.fillRect(size - sideWidth, topHeight, sideWidth, apertureH);
-  ctx.fillRect(0, size - bottomHeight, size, bottomHeight);
+  ctx.fillRect(width - sideWidth, topHeight, sideWidth, apertureH);
+  ctx.fillRect(0, height - bottomHeight, width, bottomHeight);
 
   // Accent flame-orange architectural stripe and crisp inner hairline around photo aperture
   ctx.fillStyle = "#F26500";
-  ctx.fillRect(0, 0, size, 10);
-  ctx.fillRect(0, size - bottomHeight, size, 8);
+  ctx.fillRect(0, 0, width, 10);
+  ctx.fillRect(0, height - bottomHeight, width, 8);
 
   ctx.strokeStyle = "#F26500";
   ctx.lineWidth = 4;
@@ -160,11 +177,11 @@ export function createFallbackFrameCanvas(
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#FFFFFF";
   ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText("LDKS 18-20 DESEMBER", size / 2, 46);
+  ctx.fillText("LDKS 18-20 DESEMBER", width / 2, 46);
 
   ctx.fillStyle = "#FDE8D7";
   ctx.font = '500 17px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText("FRAME SEMENTARA (MENUNGGU PNG PDD)", size / 2, 82);
+  ctx.fillText("FRAME SEMENTARA (MENUNGGU PNG PDD)", width / 2, 82);
 
   // Bottom editorial ribbon with official wolf-R medallion crest when logo.png is available
   const roleTitle = `LDKS Repair To Rise - ${ROLE_CONFIG[role].label}`;
@@ -175,7 +192,7 @@ export function createFallbackFrameCanvas(
 
   if (logoImg && logoImg.naturalWidth > 0 && logoImg.naturalHeight > 0) {
     const cx = 136;
-    const cy = size - bottomHeight / 2 + 4;
+    const cy = height - bottomHeight / 2 + 4;
     const radius = 64;
 
     ctx.save();
@@ -210,11 +227,11 @@ export function createFallbackFrameCanvas(
   } else {
     ctx.fillStyle = "#FFFFFF";
     ctx.font = '700 44px "Playfair Display", Georgia, serif';
-    ctx.fillText(roleTitle, size / 2, size - bottomHeight + 82);
+    ctx.fillText(roleTitle, width / 2, height - bottomHeight + 82);
 
     ctx.fillStyle = "#FDE8D7";
     ctx.font = '600 23px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(subline, size / 2, size - bottomHeight + 142);
+    ctx.fillText(subline, width / 2, height - bottomHeight + 142);
   }
 
   return canvas;
@@ -228,14 +245,24 @@ export async function loadFrameForRole(role: TwibbonRole): Promise<ResolvedFrame
     img.crossOrigin = "anonymous";
     img.onload = () => {
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        const dims = computeExportDimensions(img.naturalWidth, img.naturalHeight);
-        resolve({
-          role,
-          source: img,
-          width: dims.width,
-          height: dims.height,
-          isFallback: false,
-        });
+        const finalize = () => {
+          const dims = computeExportDimensions(
+            img.naturalWidth,
+            img.naturalHeight
+          );
+          resolve({
+            role,
+            source: img,
+            width: dims.width,
+            height: dims.height,
+            isFallback: false,
+          });
+        };
+        if (typeof img.decode === "function") {
+          img.decode().then(finalize, finalize);
+        } else {
+          finalize();
+        }
       } else {
         resolve(null);
       }
@@ -256,10 +283,46 @@ export async function loadFrameForRole(role: TwibbonRole): Promise<ResolvedFrame
   return {
     role,
     source: fallbackCanvas,
-    width: MIN_EXPORT_WIDTH,
-    height: MIN_EXPORT_WIDTH,
+    width: DEFAULT_FRAME_WIDTH,
+    height: DEFAULT_FRAME_HEIGHT,
     isFallback: true,
   };
+}
+
+/**
+ * Step-down large smartphone photos by 0.5x per pass before final draw so
+ * fine facial textures stay crisp instead of softening in one huge Canvas downscale.
+ */
+function getProgressivePhotoSource(
+  photoImg: HTMLImageElement,
+  targetDrawW: number,
+  targetDrawH: number
+): HTMLImageElement | HTMLCanvasElement {
+  let current: HTMLImageElement | HTMLCanvasElement = photoImg;
+  let currentW = photoImg.naturalWidth;
+  let currentH = photoImg.naturalHeight;
+
+  while (currentW > targetDrawW * 2 && currentH > targetDrawH * 2) {
+    const nextW = Math.max(Math.round(currentW * 0.5), Math.ceil(targetDrawW));
+    const nextH = Math.max(Math.round(currentH * 0.5), Math.ceil(targetDrawH));
+    if (nextW === currentW && nextH === currentH) break;
+
+    const stepCanvas = document.createElement("canvas");
+    stepCanvas.width = nextW;
+    stepCanvas.height = nextH;
+    const stepCtx = stepCanvas.getContext("2d");
+    if (!stepCtx) break;
+
+    stepCtx.imageSmoothingEnabled = true;
+    stepCtx.imageSmoothingQuality = "high";
+    stepCtx.drawImage(current, 0, 0, nextW, nextH);
+
+    current = stepCanvas;
+    currentW = nextW;
+    currentH = nextH;
+  }
+
+  return current;
 }
 
 /**
@@ -272,7 +335,8 @@ export function renderTwibbonToCanvas(
   canvasHeight: number,
   photoImg: HTMLImageElement | null,
   frameSource: HTMLImageElement | HTMLCanvasElement | null,
-  transform: PhotoTransform
+  transform: PhotoTransform,
+  options?: { progressivePhotoDownscale?: boolean }
 ): void {
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
 
@@ -297,9 +361,13 @@ export function renderTwibbonToCanvas(
     const drawW = photoImg.naturalWidth * drawScale;
     const drawH = photoImg.naturalHeight * drawScale;
 
+    const drawSource = options?.progressivePhotoDownscale
+      ? getProgressivePhotoSource(photoImg, drawW, drawH)
+      : photoImg;
+
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(photoImg, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.drawImage(drawSource, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
   }
 
@@ -328,18 +396,28 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 export async function exportTwibbonHD(
   photoImg: HTMLImageElement,
   frame: ResolvedFrame,
-  transform: PhotoTransform
+  transform: PhotoTransform,
+  quality: ExportQuality = "uhd"
 ): Promise<ExportResult> {
+  const target = computeTargetExportDimensions(frame, quality);
   const offscreen = document.createElement("canvas");
-  offscreen.width = frame.width;
-  offscreen.height = frame.height;
+  offscreen.width = target.width;
+  offscreen.height = target.height;
 
   const ctx = offscreen.getContext("2d");
   if (!ctx) {
     throw new Error("Konteks kanvas browser tidak tersedia.");
   }
 
-  renderTwibbonToCanvas(ctx, frame.width, frame.height, photoImg, frame.source, transform);
+  renderTwibbonToCanvas(
+    ctx,
+    target.width,
+    target.height,
+    photoImg,
+    frame.source,
+    transform,
+    { progressivePhotoDownscale: true }
+  );
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     offscreen.toBlob(
@@ -362,8 +440,8 @@ export async function exportTwibbonHD(
     blob,
     blobUrl,
     dataUrl,
-    width: frame.width,
-    height: frame.height,
+    width: target.width,
+    height: target.height,
     filename: ROLE_CONFIG[frame.role].downloadFilename,
   };
 }
